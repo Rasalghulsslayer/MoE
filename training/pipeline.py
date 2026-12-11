@@ -35,7 +35,6 @@ class Stage(nn.Module):
                    lm_head=model.lm_head if stage == n_stages - 1 else None)
 
     def forward(self, idx=None, activations=None, target=None):
-        """"""
 
         if self.first:
             T = idx.shape[1]
@@ -56,10 +55,9 @@ class Stage(nn.Module):
         if self.last:
             x = self.norm(x)
             logits = self.lm_head(x)
-            loss = F.cross_entropy(logits.view(-1, PIPE_CFG.vocab_size), target.view(-1)) if target is not None else None
+            loss = F.cross_entropy(logits.view(-1, self.cfg.vocab_size), target.view(-1)) if target is not None else None
             return (logits, loss)
-        else:
-            return(x)
+
         
 
         
