@@ -51,7 +51,7 @@ if __name__ == "__main__":
             actss.append(acts_i)
             losses.append(loss_i)
         for i in range (m):
-            losses[i].backward()
+            (losses[i]/m).backward()
             dist.send(actss[i].grad, dst=0)
         loss_mb = sum(losses)/m
         assert abs(loss_mb.item() - loss_solo.item()) < 1e-6, f"loss micro-batchs {loss_mb.item():.6f} != solo {loss_solo.item():.6f}"
