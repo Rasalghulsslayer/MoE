@@ -43,7 +43,7 @@ if __name__ == "__main__":
     elif rank == 1:
         actss, losses = [], []
         for i in range (m):
-            acts_i = torch.empty((B, T, PIPE_CFG.d_model))
+            acts_i = torch.empty((b, T, PIPE_CFG.d_model))
             dist.recv(acts_i, src=0)
             acts_i.requires_grad_(True)
             y_i = y[i*b:(i+1)*b]
@@ -54,8 +54,7 @@ if __name__ == "__main__":
             losses[i].backward()
             dist.send(actss[i].grad, dst=0)
         loss_mb = sum(losses)/m
-
-    assert abs(loss_mb.item() - loss_solo.item()) < 1e-6, f"loss micro-batchs {loss_mb.item():.6f} != solo {loss_solo.item():.6f}"
+        assert abs(loss_mb.item() - loss_solo.item()) < 1e-6, f"loss micro-batchs {loss_mb.item():.6f} != solo {loss_solo.item():.6f}"
 
     # dossier = Path("tests/smoke_results")
     # dossier.mkdir(exist_ok=True)                      
@@ -71,11 +70,11 @@ if __name__ == "__main__":
 
     print(f"[RANG {rank}] étage {rank+1}/2 | {len(pipeline)} tenseurs de gradients")
     if rank == 0:
-        print(f"[RANG 0] ||activations envoyées|| {acts.norm().item():.4f} | "
+        print(f"[RANG 0] ||activations envoyées|| {actss[0].norm().item():.4f} | "
             f"||grad reçu|| {grad_recu.norm().item():.4f}")
     if rank == 1:
-        print(f"[RANG 1] loss pipeline {loss.item():.6f} | loss solo {loss_solo.item():.6f} | "
-            f"identiques : {torch.allclose(loss, loss_solo, atol=1e-6)}")
+        print(f"[RANG 1] loss pipeline {loss_mb.item():.6f} | loss solo {loss_solo.item():.6f} | "
+            f"identiques : {torch.allclose(loss_mb, loss_solo, atol=1e-6)}")
     print(f"[RANG {rank}] gradients pipeline == solo : {'OUI' if verdict else 'NON'}")
 
 

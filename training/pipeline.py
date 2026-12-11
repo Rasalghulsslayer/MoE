@@ -57,7 +57,8 @@ class Stage(nn.Module):
             logits = self.lm_head(x)
             loss = F.cross_entropy(logits.view(-1, self.cfg.vocab_size), target.view(-1)) if target is not None else None
             return (logits, loss)
-
+        else:
+            return(x)
         
 
         
