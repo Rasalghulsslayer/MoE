@@ -39,12 +39,10 @@ def get_passages(ids: list[int], library_path: Path = LIBRARY) -> list[str]:
     return passages
 
 def build_prompt(question: str, passages: list[str], max_char: int = BUDGET) -> str:
-    prompt = "Context: \n"
+    prompt = "Contexte: \n"
     for i in range (len(passages)):
-        if len(prompt) < max_char:
+        while len(prompt) < max_char:
             prompt += f"{i}: {passages[i]}\n" 
-        else:
-            break
     prompt += "\n"
     prompt += f"Question : {question}\n"
     prompt += "\n"

@@ -35,8 +35,10 @@ class Transformer(nn.Module):
         self.norm = RMSNorm(cfg.d_model)
         self.lm_head = nn.Linear(cfg.d_model, cfg.vocab_size, bias=False)
         self.rope = RotaryEmbedding(cfg.head_dim, cfg.context_length, cfg.rope_theta)
+
         if cfg.tie_embeddings:
             self.lm_head.weight = self.embed_tokens.weight
+
         self.apply(self._init_weights) # Initialisation des couches linéaires et des embeddings
         residual_std = 0.02 / ((2 * cfg.n_layers)**0.5)
         for name, p in self.named_parameters():

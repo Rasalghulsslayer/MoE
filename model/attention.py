@@ -95,7 +95,7 @@ class Attention(nn.Module):
         else: # En plein dans le KVCache
             assert (T==1), "Mauvaise entrée pour KVCache, en attente d'une seul token"
 
-            cache.update(roped_k,v) # Le cache est utilisé pour les calculs, donc remonté au début car le token doit pouvoir se voir.
+            cache.update(roped_k,v) # Le cache est utilisé pour les calculs, donc au début car le token doit pouvoir se voir.
 
             k_all, v_all = cache.get()
 

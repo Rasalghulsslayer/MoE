@@ -11,7 +11,9 @@ from tokenizer.special_tokens import BOS_ID, EOS_ID
 
 def get_stats(ids: list[int]) -> dict[tuple[int, int], int]:
     """Compte le nombre d'occurence de chaque paire de tokens successifs."""
+    assert len(ids) > 1, "Aucune paire dans la liste."
     stats = Counter(zip(ids, ids[1:]))
+    #stats = {}
     #for (id_1, id_2) in zip(ids, ids[1:]):
         #stats[(id_1, id_2)] += 1
     return stats

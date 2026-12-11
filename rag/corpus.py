@@ -36,6 +36,7 @@ def build_split(split: str, merges, pattern, specials, cache: dict, out_f, id_ne
             ids = ids[1:-1]
 
             passages, stats = make_chunks(ids, vocab, CHUNK_SIZE, OVERLAP, source, MIN_LEN, id_start=id_next)
+            
             for p in passages:
                 if "\ufffd" in p["text"]:     # abîmé en amont (docs source) ou é coupé au bord de chunk : on n'indexe pas du demi-bruit
                     n_exclus += 1

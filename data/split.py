@@ -7,7 +7,7 @@ from collections import Counter
 RAW_DIR = Path("data/raw")
 SPLIT_DIR = Path("data/splits")
 DOMAINS = ["fr", "code"]
-EVAL_FRAC = 0.01
+EVAL_FRAC = 0.01 #=TEST_FRAC
 
 def text_hash(text: str) -> str:
     """Empreinte déterministe du contenu d'un document."""
@@ -31,7 +31,7 @@ def assign_splits() -> dict[tuple[str, str], str]:
                     by_source[doc["source"]].append(h)
     print("Doublons exact par source :", duplicates)
     assignment = {}
-    for source, hashes in by_source.items():
+    for _, hashes in by_source.items():
         hashes.sort()
         n_eval = max(1, round(len(hashes) * EVAL_FRAC))
         for i, h in enumerate(hashes):

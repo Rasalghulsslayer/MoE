@@ -32,7 +32,7 @@ def train(cfg: ModelConfig, schedule: TrainConfig, batch_size: int, n_steps: int
     dist = setup_distributed(device_pref)
     device = get_device(device_pref)
 
-    first_batch = True
+    # first_batch = True
 
     assert batch_size % k == 0, "Mauvaise entrée pour batch_size et k, veuillez choisir batch_size multiple de k."
 
@@ -87,7 +87,7 @@ def train(cfg: ModelConfig, schedule: TrainConfig, batch_size: int, n_steps: int
 
     if dist is not None:
         epoch = 0
-        tranche = sample_indices(len(sequences), dist[0], dist[1], epoch)
+        slice = sample_indices(len(sequences), dist[0], dist[1], epoch)
         cursor = 0
 
     while (i < (n_steps // k * k)):
@@ -96,14 +96,14 @@ def train(cfg: ModelConfig, schedule: TrainConfig, batch_size: int, n_steps: int
         t_step_beg = time.perf_counter()
 
         if dist is not None:
-            if cursor + int(batch_size/k) > len(tranche):
+            if cursor + int(batch_size/k) > len(slice):
                 epoch+=1
-                tranche = sample_indices(len(sequences), dist[0], dist[1], epoch)
+                slice = sample_indices(len(sequences), dist[0], dist[1], epoch)
                 cursor = 0
-            indices = tranche[cursor:cursor+ int(batch_size/k)]
-            if first_batch:
-                print(f"[BATCH0] rank {dist[0]} : {int(indices.sum())}")
-                first_batch=False
+            indices = slice[cursor:cursor + int(batch_size/k)]
+            # if first_batch:
+            #     print(f"[BATCH0] rank {dist[0]} : {int(indices.sum())}")
+            #     first_batch=False
             x, y = get_batch_from_indices(sequences, indices)
             cursor += int(batch_size/k)
         else:

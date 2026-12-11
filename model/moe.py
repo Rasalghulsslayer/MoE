@@ -33,16 +33,21 @@ class MoE(nn.Module):
         self.aux_loss = torch.tensor(0.0)
 
     def forward(self, x):
+
         cfg = self.cfg
         B, T, d_model = x.shape
+
         x_flat = x.view(B * T, d_model)
+
         weights, index, probs = self.router(x_flat)
         weights_flat = weights.view(B * T * cfg.top_k)
         index_flat = index.view(B * T * cfg.top_k)
+
         f = torch.bincount(index_flat, minlength=cfg.n_experts) / (B * T * cfg.top_k)
         self._f = f.detach()
         p = torch.mean(probs, dim=0)
         self.aux_loss = cfg.n_experts * torch.sum(f * p)
+        
         lines = torch.arange(B*T, device=x.device).repeat_interleave(cfg.top_k)
         out = torch.zeros_like(x_flat)
         for e in range(cfg.n_experts):
