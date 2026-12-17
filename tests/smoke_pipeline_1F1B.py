@@ -37,6 +37,7 @@ if __name__ == "__main__":
         acts_0 = stage(idx=x_0)
         actss.append(acts_0)
         pic=1
+        print(f"[{rank}] solo fait, {world_size} rangs attendus, premier échange...", flush=True)
         dist.send(acts_0, dst=1)
         for i in range (1,m):
             x_i = x[i*b:(i+1)*b]
@@ -55,6 +56,7 @@ if __name__ == "__main__":
         loss_mb = 0
         for i in range (m):
             acts_i = torch.empty((b, T, PIPE_CFG.d_model))
+            print(f"[{rank}] solo fait, {world_size} rangs attendus, premier échange...", flush=True)
             dist.recv(acts_i, src=0)
             acts_i.requires_grad_(True)
             y_i = y[i*b:(i+1)*b]
@@ -92,3 +94,4 @@ if __name__ == "__main__":
     if rank == 1:
         print(f"[RANG 1] in-flight 1 activation = {acts_i.numel() * 4/1e6:.2f} Mo (GPipe : 8)")
 
+    dist.destroy_process_group()

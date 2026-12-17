@@ -93,3 +93,4 @@ if __name__ == "__main__":
         octets = sum(a.numel() for a in actss) * 4
         print(f"[RANG 0] fill garde {len(actss)} activations = {octets/1e6:.1f} Mo")
 
+    dist.destroy_process_group()
