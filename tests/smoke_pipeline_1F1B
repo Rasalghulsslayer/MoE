@@ -45,7 +45,7 @@ if __name__ == "__main__":
             dist.send(acts_i, dst=1)
             grad_recu_i = torch.empty((b, T, PIPE_CFG.d_model))
             dist.recv(grad_recu_i, src=1)
-            torch.autograd.backward(acts_i, grad_tensors=grad_recu_i)
+            torch.autograd.backward(acts_i_prec, grad_tensors=grad_recu_i)
         t_fin_fwd = time.perf_counter()
         grad_recu_end = torch.empty((b, T, PIPE_CFG.d_model))
         dist.recv(grad_recu_end, src=1)
