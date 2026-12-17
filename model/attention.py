@@ -88,7 +88,7 @@ class Attention(nn.Module):
                 values = F.scaled_dot_product_attention(roped_q, filled_roped_k, filled_v, attn_mask=mask)
             else:
                 scores = (roped_q @ filled_roped_k.transpose(-2, -1)) * ((cfg.head_dim)**(-0.5))
-                masked_scores = torch.where(mask, scores, float('-inf'))
+                masked_scores = torch.masked_fill(scores, mask, float('-inf'))
                 values = torch.softmax(masked_scores.float(), dim=-1).type_as(x) @ filled_v
 
 
