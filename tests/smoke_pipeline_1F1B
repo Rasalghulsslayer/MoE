@@ -31,21 +31,21 @@ if __name__ == "__main__":
     model.zero_grad()
 
     if rank == 0:
+        actss = []
         t0 = time.perf_counter()
         x_0 = x[0:b]
         acts_0 = stage(idx=x_0)
+        actss.append(acts_0)
         dist.send(acts_0, dst=1)
         for i in range (1,m):
+            acts_i_prec = acts_i if acts_i is not None else acts_0
             x_i = x[i*b:(i+1)*b]
             acts_i = stage(idx=x_i)
+            actss.append(acts_i)
             dist.send(acts_i, dst=1)
             grad_recu_i = torch.empty((b, T, PIPE_CFG.d_model))
             dist.recv(grad_recu_i, src=1)
-            if i == 1:
-                t_premier_grad = time.perf_counter()
-                torch.autograd.backward(acts_0, grad_tensors=grad_recu_i)
-            else:
-                torch.autograd.backward(acts_i, grad_tensors=grad_recu_i)
+            torch.autograd.backward(acts_i, grad_tensors=grad_recu_i)
         t_fin_fwd = time.perf_counter()
         grad_recu_end = torch.empty((b, T, PIPE_CFG.d_model))
         dist.recv(grad_recu_end, src=1)
@@ -61,7 +61,7 @@ if __name__ == "__main__":
             logits, loss_i = stage(activations = acts_i, target=y_i)
             (loss_i/m).backward()
             dist.send(acts_i.grad, dst=0)
-        loss_mb += loss_i/m
+            loss_mb += loss_i/m
         assert abs(loss_mb.item() - loss_solo.item()) < 1e-6, f"loss micro-batchs {loss_mb.item():.6f} != solo {loss_solo.item():.6f}"
 
     # dossier = Path("tests/smoke_results")
