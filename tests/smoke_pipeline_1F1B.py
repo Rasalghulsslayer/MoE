@@ -37,17 +37,16 @@ if __name__ == "__main__":
         acts_0 = stage(idx=x_0)
         actss.append(acts_0)
         pic=1
-        print(f"[{rank}] solo fait, {world_size} rangs attendus, premier échange...", flush=True)
         dist.send(acts_0, dst=1)
         for i in range (1,m):
+            grad_recu_i = torch.empty((b, T, PIPE_CFG.d_model))
+            dist.recv(grad_recu_i, src=1)
+            torch.autograd.backward(actss.pop(0), grad_tensors=grad_recu_i)
             x_i = x[i*b:(i+1)*b]
             acts_i = stage(idx=x_i)
             actss.append(acts_i)
             pic = max(pic, len(actss))
             dist.send(acts_i, dst=1)
-            grad_recu_i = torch.empty((b, T, PIPE_CFG.d_model))
-            dist.recv(grad_recu_i, src=1)
-            torch.autograd.backward(actss.pop(0), grad_tensors=grad_recu_i)
         grad_recu_end = torch.empty((b, T, PIPE_CFG.d_model))
         dist.recv(grad_recu_end, src=1)
         torch.autograd.backward(actss.pop(0), grad_tensors=grad_recu_end)
@@ -56,7 +55,6 @@ if __name__ == "__main__":
         loss_mb = 0
         for i in range (m):
             acts_i = torch.empty((b, T, PIPE_CFG.d_model))
-            print(f"[{rank}] solo fait, {world_size} rangs attendus, premier échange...", flush=True)
             dist.recv(acts_i, src=0)
             acts_i.requires_grad_(True)
             y_i = y[i*b:(i+1)*b]
@@ -79,12 +77,6 @@ if __name__ == "__main__":
     #             "loss_solo": loss_solo.item()}, dossier / f"pipeline_r{rank}.pt")
 
     print(f"[RANG {rank}] étage {rank+1}/2 | {len(pipeline)} tenseurs de gradients")
-    if rank == 0:
-        print(f"[RANG 0] ||activations envoyées|| {actss[0].norm().item():.4f} | "
-            f"||grad reçu|| {grad_recu_i.norm().item():.4f}")
-    if rank == 1:
-        print(f"[RANG 1] loss pipeline {loss_mb.item():.6f} | loss solo {loss_solo.item():.6f} | "
-            f"identiques : {torch.allclose(loss_mb, loss_solo, atol=1e-6)}")
     print(f"[RANG {rank}] gradients pipeline == solo : {'OUI' if verdict else 'NON'}")
 
     if rank == 0:
