@@ -36,16 +36,17 @@ if __name__ == "__main__":
         x_0 = x[0:b]
         acts_0 = stage(idx=x_0)
         actss.append(acts_0)
+        pic=1
         dist.send(acts_0, dst=1)
         for i in range (1,m):
             x_i = x[i*b:(i+1)*b]
             acts_i = stage(idx=x_i)
             actss.append(acts_i)
+            pic = max(pic, len(actss))
             dist.send(acts_i, dst=1)
             grad_recu_i = torch.empty((b, T, PIPE_CFG.d_model))
             dist.recv(grad_recu_i, src=1)
             torch.autograd.backward(actss.pop(0), grad_tensors=grad_recu_i)
-        t_fin_fwd = time.perf_counter()
         grad_recu_end = torch.empty((b, T, PIPE_CFG.d_model))
         dist.recv(grad_recu_end, src=1)
         torch.autograd.backward(actss.pop(0), grad_tensors=grad_recu_end)
@@ -85,12 +86,9 @@ if __name__ == "__main__":
     print(f"[RANG {rank}] gradients pipeline == solo : {'OUI' if verdict else 'NON'}")
 
     if rank == 0:
-        bulle = t_premier_grad - t_fin_fwd
-        total = t_fin - t0
-        print(f"[RANG 0] fill {t_fin_fwd-t0:.3f}s | bulle {bulle:.3f}s | "
-            f"drain {t_fin-t_premier_grad:.3f}s | fraction bulle {bulle/total:.1%} "
-            f"(théorique 11,1 %)")
-
-        octets = sum(a.numel() for a in actss) * 4
-        print(f"[RANG 0] fill garde {len(actss)} activations = {octets/1e6:.1f} Mo")
+        print(f"[RANG 0] total 1F1B {t_fin - t0:.3f}s | "
+            f"pic in-flight {pic} = {pic * acts_0.numel() * 4/1e6:.2f} Mo "
+            f"(GPipe : pic 8 = 8,4 Mo)")
+    if rank == 1:
+        print(f"[RANG 1] in-flight 1 activation = {acts_i.numel() * 4/1e6:.2f} Mo (GPipe : 8)")
 
