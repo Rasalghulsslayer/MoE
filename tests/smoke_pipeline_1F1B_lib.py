@@ -39,7 +39,8 @@ if __name__ == "__main__":
 
     stage_lib = PipelineStage(
             StageAdapter(stage),
-            rank,                      
+            rank,   
+            world_size,                   
             torch.device("cpu"),
         )
 
