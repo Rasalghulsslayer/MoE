@@ -1,10 +1,11 @@
 import torch
 import time
+import torch.nn as nn
 from utils.runtime import set_seed, get_device, setup_distributed
 from model.transformer import Transformer
 from training.pipeline import PIPE_CFG, Stage
 import torch.distributed as dist
-from torch.distributed.pipelining import pipeline, SplitPoint, Schedule1F1B
+from torch.distributed.pipelining import pipeline, SplitPoint, Schedule1F1B, PipelineStage
 
 B = 16
 m = 8
@@ -20,7 +21,28 @@ if __name__ == "__main__":
     model = Transformer(PIPE_CFG)
     model.to(device=get_device("cpu"))
 
-    stage = Stage.from_model(model, stage=rank, n_stages=world_size)
+    stage = Stage.from_model(model, rank, world_size)
+
+    class StageAdapter(nn.Module):
+
+        def __init__(self, stage):
+            super().__init__()
+            self.stage = stage
+
+        def forward(self, x, target=None):
+            if self.stage.first:
+                return self.stage(idx=x)
+            if self.stage.last:
+                logits, loss = self.stage(activations=x, target=target)
+                return loss / m
+            return self.stage(activations = x)
+
+    stage_pipe = PipelineStage(
+        submodule = StageAdapter(stage),
+        stage_index = rank,
+        num_stages= world_size,
+        device = get_device("cpu"),
+    )
 
     set_seed(7)
     x, y = torch.randint(0, PIPE_CFG.vocab_size, (B, T), device=get_device("cpu")), torch.randint(0, PIPE_CFG.vocab_size, (B, T), device=get_device("cpu"))
@@ -30,24 +52,25 @@ if __name__ == "__main__":
     grads_solo = {id(p): p.grad.clone() for _, p in model.named_parameters() if p.grad is not None}
     model.zero_grad()
 
-    pipe = pipeline(
-        module=model,
-        mb_args=x[:b,],
-        split_spec={"layers.2": SplitPoint.BEGINNING}
-    )
-    print(f"[RANG {rank}] partitions tracees :\n{pipe}")
+    # Automatic staging : doesn't work : "RuntimeError: It seems that we cannot capture your model as a full graph. Typical reasons include graph breaks, data/shape-dependent control flow, or missing meta kernels for custom operators. You can use our manual pipeline interfaces, or try to fix the graph breaks, see https://pytorch.org/docs/stable/export.html"
+    # pipe = pipeline(
+    #     module=model,
+    #     mb_args=x[:b,],
+    #     split_spec={"layers.2": SplitPoint.BEGINNING}
+    # )
+    # print(f"[RANG {rank}] partitions tracees :\n{pipe}")
 
-    stage_pipe = pipe.get_stage(rank, device=get_device("cpu"))
+    # stage_pipe = pipe.get_stage(rank, device=get_device("cpu"))
 
     def loss_fn(logits, targets):
         return torch.nn.functional.cross_entropy(logits.view(-1, PIPE_CFG.vocab_size), targets.view(-1)) / m
 
     schedule = Schedule1F1B(stage_pipe, m, loss_fn=loss_fn)
 
-    x_mbs = [x[i*b, (i+1)*b] for i in range (m)]
-    y_mbs = [y[i*b, (i+1)*b] for i in range (m)]
+    x_mbs = [(x[i*b:(i+1)*b],) for i in range(m)]
+    y_mbs = [y[i*b:(i+1)*b] for i in range(m)]
 
-    schedule.step(arg_mbs=x_mbs, target_mbs=target_mbs)
+    schedule.step(arg_mbs=x_mbs, target_mbs=y_mbs)
 
 
     stage_mod = pipe.get_stage_module(stage_idx=rank)
