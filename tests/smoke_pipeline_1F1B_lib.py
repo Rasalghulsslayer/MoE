@@ -3,7 +3,7 @@ from utils.runtime import set_seed, get_device, setup_distributed
 from model.transformer import Transformer
 from training.pipeline import PIPE_CFG, Stage
 import torch.distributed as dist
-from torch.distributed.pipelining import PipelineStage, Schedule1F1B, ScheduleInterleaved1F1B
+from torch.distributed.pipelining import PipelineStage, Schedule1F1B
 import torch.nn as nn
 
 B = 16
@@ -35,36 +35,13 @@ if __name__ == "__main__":
     model = Transformer(PIPE_CFG)
     model.to(device=get_device("cpu"))
 
-    #Ancienne version non applicable aux schedules interleaved.
-    #stage = Stage.from_model(model, stage=rank, n_stages=world_size)
+    stage = Stage.from_model(model, stage=rank, n_stages=world_size)
 
-    n_chunks = 2
-    n_virt = world_size * n_chunks
-
-    chunks = []
-    for c in range(n_chunks):
-        v = rank + c * world_size          # rang 0 : v = 0, 2 ; rang 1 : v = 1, 3
-        chunks.append(Stage(
-            PIPE_CFG,
-            nn.ModuleList([model.layers[v]]),    # la couche v du modele
-            stage=v, n_stages=n_virt,            # first/last derives de v : ca marche
-            embed_tokens=model.embed_tokens if v == 0 else None,
-            rope=model.rope if v == 0 else None,
-            norm=model.norm if v == n_virt - 1 else None,
-            lm_head=model.lm_head if v == n_virt - 1 else None,
-        ))
-    print(f"[RANG {rank}] etages virtuels v = {[c.stage for c in chunks]} "
-          f"(couches {[c.stage for c in chunks]})")
-
-    # stage_lib = PipelineStage(
-    #         StageAdapter(stage),
-    #         rank,                         #Ancienne version non applicable aux schedules interleaved.
-    #         world_size,        
-    #         torch.device("cpu"),
-    #     )
-
-    stages_lib = [PipelineStage(StageAdapter(ch), ch.stage, n_virt, torch.device("cpu"))
-                 for ch in chunks]
+    stage_lib = PipelineStage(
+            StageAdapter(stage),
+            rank,                      
+            torch.device("cpu"),
+        )
 
     set_seed(7)
     x, y = torch.randint(0, PIPE_CFG.vocab_size, (B, T)), torch.randint(0, PIPE_CFG.vocab_size, (B, T))
@@ -80,27 +57,16 @@ if __name__ == "__main__":
             logits.view(-1, PIPE_CFG.vocab_size), target.view(-1)
         )                                  # pas de /m -> déjà pris en compte 
 
-    schedule = Schedule1F1B(stages_lib, m, loss_fn=loss_fn)
+    schedule = Schedule1F1B(stage_lib, m, loss_fn=loss_fn)
 
     arg_mbs = [(x[i*b:(i+1)*b],) for i in range(m)]     
     target_mbs = [y[i*b:(i+1)*b] for i in range(m)]     
 
     schedule.step(arg_mbs=arg_mbs, target_mbs=target_mbs)
 
-    # Ancienne version, non applicable aux schedules interleaved
     # # ---- verdict : memes gradients que le solo ? ----
-    # # les parametres sont ceux de TON Stage (enveloppe sans copie) :
-    # # PipelineStage n'est pas un nn.Module et n'expose pas named_parameters.
-    # pipeline_grads = {n: p.grad for n, p in stage.named_parameters()}
-    # solo = {n: grads_solo[id(p)] for n, p in stage.named_parameters()}
-    # assert pipeline_grads and all(v is not None for v in pipeline_grads.values()), "grads manquants"
-
-    pipeline_grads = {}
-    solo = {}
-    for ch in chunks:
-        for n, p in ch.named_parameters():
-            pipeline_grads[n] = p.grad
-            solo[n] = grads_solo[id(p)]
+    pipeline_grads = {n: p.grad for n, p in stage.named_parameters()}
+    solo = {n: grads_solo[id(p)] for n, p in stage.named_parameters()}
     assert pipeline_grads and all(v is not None for v in pipeline_grads.values()), "grads manquants"
 
     n0 = list(pipeline_grads)[0]
