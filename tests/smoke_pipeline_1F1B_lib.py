@@ -33,8 +33,8 @@ if __name__ == "__main__":
             if self.stage.first:
                 return self.stage(idx=x)
             if self.stage.last:
-                logits, loss = self.stage(activations=x, target=target)
-                return loss / m
+                logits, _ = self.stage(activations=x, target=target)
+                return logits
             return self.stage(activations = x)
 
     stage_pipe = PipelineStage(
@@ -73,9 +73,8 @@ if __name__ == "__main__":
     schedule.step(arg_mbs=x_mbs, target_mbs=y_mbs)
 
 
-    stage_mod = pipe.get_stage_module(stage_idx=rank)
-    pipeline = {n: p.grad.clone() for n, p in stage_mod.named_parameters()}
-    solo = {n: grads_solo[id(p)] for n, p in stage_mod.named_parameters()}
+    pipeline = {n: p.grad.clone() for n, p in stage.named_parameters()}
+    solo = {n: grads_solo[id(p)] for n, p in stage.named_parameters()}
     assert pipeline, "aucun gradient pipeline"
     verdict = all(torch.allclose(pipeline[n], solo[n], atol=1e-6) for n in pipeline)
     assert verdict, f"rang {rank} : gradients pipeline != solo"
