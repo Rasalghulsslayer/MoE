@@ -86,13 +86,6 @@ if __name__ == "__main__":
             solo[n] = grads_solo[id(p)]
     assert pipeline_grads and all(v is not None for v in pipeline_grads.values()), "grads manquants"
 
-    n0 = list(pipeline_grads)[0]
-    norm_p = pipeline_grads[n0].norm().item()
-    norm_s = solo[n0].norm().item()
-    ratio = norm_p / norm_s if norm_s > 0 else float("nan")
-    verdict = all(torch.allclose(pipeline_grads[n], solo[n], atol=1e-6) for n in pipeline_grads)
-
-
     # reflexe du ratio de normes : facteur propre (0.125, 8, 16) = convention
     # de loss, n'importe quoi = bug. AVANT l'assert, pas apres.
     n0 = list(pipeline_grads)[0]
