@@ -1,16 +1,30 @@
 import torch
-import time
-import torch.nn as nn
 from utils.runtime import set_seed, get_device, setup_distributed
 from model.transformer import Transformer
 from training.pipeline import PIPE_CFG, Stage
 import torch.distributed as dist
-from torch.distributed.pipelining import pipeline, SplitPoint, Schedule1F1B, PipelineStage
+from torch.distributed.pipelining import PipelineStage, Schedule1F1B, ScheduleInterleaved1F1B
+import torch.nn as nn
 
 B = 16
 m = 8
 b = B // m
 T = PIPE_CFG.sliding_window
+
+
+# Adaptateur de signature : pipelining appelle le module d'un étage avec son entrée. Le dernier étage rend les LOGITS ; le target ne passe jamais dans le module : la loss est calculee par loss_fn au niveau du schedule.
+class StageAdapter(nn.Module):
+    def __init__(self, stage):
+        super().__init__()
+        self.stage = stage
+
+    def forward(self, x):
+        if self.stage.first:
+            return self.stage(idx=x)
+        if self.stage.last:
+            logits, _ = self.stage(activations=x)
+            return logits
+        return self.stage(activations=x)
 
 if __name__ == "__main__":
 
@@ -21,66 +35,93 @@ if __name__ == "__main__":
     model = Transformer(PIPE_CFG)
     model.to(device=get_device("cpu"))
 
-    stage = Stage.from_model(model, rank, world_size)
+    #Ancienne version non applicable aux schedules interleaved.
+    #stage = Stage.from_model(model, stage=rank, n_stages=world_size)
 
-    class StageAdapter(nn.Module):
+    n_chunks = 2
+    n_virt = world_size * n_chunks
 
-        def __init__(self, stage):
-            super().__init__()
-            self.stage = stage
+    chunks = []
+    for c in range(n_chunks):
+        v = rank + c * world_size          # rang 0 : v = 0, 2 ; rang 1 : v = 1, 3
+        chunks.append(Stage(
+            PIPE_CFG,
+            nn.ModuleList([model.layers[v]]),    # la couche v du modele
+            stage=v, n_stages=n_virt,            # first/last derives de v : ca marche
+            embed_tokens=model.embed_tokens if v == 0 else None,
+            rope=model.rope if v == 0 else None,
+            norm=model.norm if v == n_virt - 1 else None,
+            lm_head=model.lm_head if v == n_virt - 1 else None,
+        ))
+    print(f"[RANG {rank}] etages virtuels v = {[c.stage for c in chunks]} "
+          f"(couches {[c.stage for c in chunks]})")
 
-        def forward(self, x, target=None):
-            if self.stage.first:
-                return self.stage(idx=x)
-            if self.stage.last:
-                logits, _ = self.stage(activations=x, target=target)
-                return logits
-            return self.stage(activations = x)
+    # stage_lib = PipelineStage(
+    #         StageAdapter(stage),
+    #         rank,                         #Ancienne version non applicable aux schedules interleaved.
+    #         world_size,        
+    #         torch.device("cpu"),
+    #     )
 
-    stage_pipe = PipelineStage(
-        submodule = StageAdapter(stage),
-        stage_index = rank,
-        num_stages= world_size,
-        device = get_device("cpu"),
-    )
+    stages_lib = [PipelineStage(StageAdapter(ch), ch.stage, n_virt, torch.device("cpu"))
+                 for ch in chunks]
 
     set_seed(7)
-    x, y = torch.randint(0, PIPE_CFG.vocab_size, (B, T), device=get_device("cpu")), torch.randint(0, PIPE_CFG.vocab_size, (B, T), device=get_device("cpu"))
+    x, y = torch.randint(0, PIPE_CFG.vocab_size, (B, T)), torch.randint(0, PIPE_CFG.vocab_size, (B, T))
 
     logits_solo, loss_solo = model(x, targets=y)
     loss_solo.backward()
     grads_solo = {id(p): p.grad.clone() for _, p in model.named_parameters() if p.grad is not None}
     model.zero_grad()
 
-    # Automatic staging : doesn't work : "RuntimeError: It seems that we cannot capture your model as a full graph. Typical reasons include graph breaks, data/shape-dependent control flow, or missing meta kernels for custom operators. You can use our manual pipeline interfaces, or try to fix the graph breaks, see https://pytorch.org/docs/stable/export.html"
-    # pipe = pipeline(
-    #     module=model,
-    #     mb_args=x[:b,],
-    #     split_spec={"layers.2": SplitPoint.BEGINNING}
-    # )
-    # print(f"[RANG {rank}] partitions tracees :\n{pipe}")
+    
+    def loss_fn(logits, target):
+        return torch.nn.functional.cross_entropy(
+            logits.view(-1, PIPE_CFG.vocab_size), target.view(-1)
+        )                                  # pas de /m -> déjà pris en compte 
 
-    # stage_pipe = pipe.get_stage(rank, device=get_device("cpu"))
+    schedule = Schedule1F1B(stages_lib, m, loss_fn=loss_fn)
 
-    def loss_fn(logits, targets):
-        return torch.nn.functional.cross_entropy(logits.view(-1, PIPE_CFG.vocab_size), targets.view(-1)) / m
+    arg_mbs = [(x[i*b:(i+1)*b],) for i in range(m)]     
+    target_mbs = [y[i*b:(i+1)*b] for i in range(m)]     
 
-    schedule = Schedule1F1B(stage_pipe, m, loss_fn=loss_fn)
+    schedule.step(arg_mbs=arg_mbs, target_mbs=target_mbs)
 
-    x_mbs = [(x[i*b:(i+1)*b],) for i in range(m)]
-    y_mbs = [y[i*b:(i+1)*b] for i in range(m)]
+    # Ancienne version, non applicable aux schedules interleaved
+    # # ---- verdict : memes gradients que le solo ? ----
+    # # les parametres sont ceux de TON Stage (enveloppe sans copie) :
+    # # PipelineStage n'est pas un nn.Module et n'expose pas named_parameters.
+    # pipeline_grads = {n: p.grad for n, p in stage.named_parameters()}
+    # solo = {n: grads_solo[id(p)] for n, p in stage.named_parameters()}
+    # assert pipeline_grads and all(v is not None for v in pipeline_grads.values()), "grads manquants"
 
-    schedule.step(arg_mbs=x_mbs, target_mbs=y_mbs)
+    pipeline_grads = {}
+    solo = {}
+    for ch in chunks:
+        for n, p in ch.named_parameters():
+            pipeline_grads[n] = p.grad
+            solo[n] = grads_solo[id(p)]
+    assert pipeline_grads and all(v is not None for v in pipeline_grads.values()), "grads manquants"
+
+    n0 = list(pipeline_grads)[0]
+    norm_p = pipeline_grads[n0].norm().item()
+    norm_s = solo[n0].norm().item()
+    ratio = norm_p / norm_s if norm_s > 0 else float("nan")
+    verdict = all(torch.allclose(pipeline_grads[n], solo[n], atol=1e-6) for n in pipeline_grads)
 
 
-    pipeline = {n: p.grad.clone() for n, p in stage.named_parameters()}
-    solo = {n: grads_solo[id(p)] for n, p in stage.named_parameters()}
-    assert pipeline, "aucun gradient pipeline"
-    verdict = all(torch.allclose(pipeline[n], solo[n], atol=1e-6) for n in pipeline)
+    # reflexe du ratio de normes : facteur propre (0.125, 8, 16) = convention
+    # de loss, n'importe quoi = bug. AVANT l'assert, pas apres.
+    n0 = list(pipeline_grads)[0]
+    norm_p = pipeline_grads[n0].norm().item()
+    norm_s = solo[n0].norm().item()
+    ratio = norm_p / norm_s if norm_s > 0 else float("nan")
+    verdict = all(torch.allclose(pipeline_grads[n], solo[n], atol=1e-6) for n in pipeline_grads)
+
+    print(f"[RANG {rank}] etage {rank+1}/2 | {len(pipeline_grads)} tenseurs de gradients | "
+          f"||pipeline|| {norm_p:.4f} | ||solo|| {norm_s:.4f} | ratio {ratio:.3f} | "
+          f"gradients == solo : {'OUI' if verdict else 'NON'}")
+
     assert verdict, f"rang {rank} : gradients pipeline != solo"
-
-    print(f"[RANG {rank}] etage {rank+1}/2 | {len(pipeline)} tenseurs de gradients"
-        f"[RANG 1] loss pipeline {loss_mb.item():.6f} | loss solo {loss_solo.item():.6f} "
-        f"| gradients == solo : {'OUI' if verdict else 'NON'}")
 
     dist.destroy_process_group()
