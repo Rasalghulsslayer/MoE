@@ -50,5 +50,5 @@ def merge_lora(model: ModelConfig):
             mod.B.weight.zero_()
             parent_name, _, attr = name.rpartition('.')
             parent = model.get_submodule(parent_name)
-            attr(parent, attr, mod.base)
+            setattr(parent, attr, mod.base)
     return model
