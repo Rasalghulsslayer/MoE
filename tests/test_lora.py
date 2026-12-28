@@ -30,21 +30,17 @@ def model(cfg):
 def test_neutralite_exacte(x, model, cfg):
     # modele DEV seedé, x aleatoire seedé
     y_ref = model(x)  #(AVANT injection — meme instance, pas un clone!)
-    ft_model, num_adapters= inject_lora(cfg, model, r=8, alpha=16, cibles=("q_proj", "v_proj"))
-    print(num_adapters)
-    assert torch.equal(ft_model(x), y_ref)      # torch.equal, pas allclose : la beauthe
+    ft_model, _ = inject_lora(model, r=8, alpha=16, cibles=("q_proj", "v_proj"))
+    assert torch.equal(ft_model(x)[0], y_ref[0])      # torch.equal, pas allclose : la beauthe
 
-def test_grads_aux_seuls(model, cfg, x, y):
+def test_grads_aux_seuls(model, x, y):
     # injection, forward+backward sur une loss quelconque
-    ft_model, _= inject_lora(cfg, model, r=8, alpha=16, cibles=("q_proj", "v_proj"))
+    ft_model, _= inject_lora(model, r=8, alpha=16, cibles=("q_proj", "v_proj"))
     _, loss = ft_model(x, y)
     loss.backward()
-    for name, p in ft_model.named_parameters():
-        if isinstance(model.get_submodule(name), LoRALinear):
-            if name.endswith(("q_proj", "v_proj")):
-                assert p.grad is not None
-            else:
-                assert p.grad is None
+    for name, mod in ft_model.named_modules():
+        if isinstance(mod, LoRALinear):
+            assert mod.A.weight.grad is not None and mod.B.weight.grad is not None and mod.base.weight.grad is None
     # pour tous les params : base -> p.grad is None ; A/B -> p.grad is not None
 
 

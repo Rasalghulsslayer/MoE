@@ -7,11 +7,11 @@ from model.transformer import Transformer, TransformerBlock
 class LoRALinear(nn.Module):
     """Fine-tunning method."""
 
-    def __init__(self, cfg: ModelConfig, layer: nn.Linear, r: int, alpha: float):
+    def __init__(self, layer: nn.Linear, r: int, alpha: float):
         super().__init__()
         self.base = layer
-        self.A = nn.Linear(cfg.d_model, r, bias=False)
-        self.B = nn.Linear(r, cfg.d_model, bias=False)
+        self.A = nn.Linear(layer.in_features, r, bias=False)
+        self.B = nn.Linear(r, layer.out_features, bias=False)
         self.r = r
         self.alpha = alpha
 
@@ -29,13 +29,13 @@ class LoRALinear(nn.Module):
         return (self.base(x) + self.B(self.A(x)) * self.scale)
 
 
-def inject_lora(cfg: ModelConfig, model: Transformer, r: int, alpha: float, cibles: tuple):
+def inject_lora(model: Transformer, r: int, alpha: float, cibles: tuple):
     adaptaters_count = 0
     modules_list = [(name, mod) for name, mod in model.named_modules() if name.endswith(cibles)]
     for name, mod in modules_list:
         parent_name, _, attr = name.rpartition('.')
         parent = model.get_submodule(parent_name)
-        setattr(parent, attr, LoRALinear(cfg, mod, r, alpha))
+        setattr(parent, attr, LoRALinear(mod, r, alpha))
         adaptaters_count += 1
     return (model, adaptaters_count)
 
