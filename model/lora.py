@@ -1,13 +1,13 @@
 import torch 
 import torch.nn as nn
-from config import ModelConfig
-from layers import FeedForward
-from transformer import Transformer
+from model.config import ModelConfig
+from model.layers import FeedForward
+from model.transformer import Transformer, TransformerBlock
 
 class LoRALinear(nn.Module):
     """Fine-tunning method."""
 
-    def __init__(self, cfg: ModelConfig, layer: FeedForward, r:int, alpha: float):
+    def __init__(self, cfg: ModelConfig, layer: nn.Linear, r: int, alpha: float):
         super().__init__()
         self.base = layer
         self.A = nn.Linear(cfg.d_model, r, bias=False)
@@ -15,7 +15,7 @@ class LoRALinear(nn.Module):
         self.r = r
         self.alpha = alpha
 
-        nn.init.zeros_(self.B)
+        nn.init.zeros_(self.B.weight)
 
         self.base.weight.requires_grad_(False)
         self.A.weight.requires_grad_(True)
@@ -29,7 +29,7 @@ class LoRALinear(nn.Module):
         return (self.base(x) + self.B(self.A(x)) * self.scale)
 
 
-def inject_lora(cfg: ModelConfig, model: Transformer, r: int, alpha: float, cibles: list):
+def inject_lora(cfg: ModelConfig, model: Transformer, r: int, alpha: float, cibles: tuple):
     adaptaters_count = 0
     modules_list = [(name, mod) for name, mod in model.named_modules() if name.endswith(cibles)]
     for name, mod in modules_list:
@@ -39,8 +39,10 @@ def inject_lora(cfg: ModelConfig, model: Transformer, r: int, alpha: float, cibl
         adaptaters_count += 1
     return (model, adaptaters_count)
 
+
 def lora_parameters(model: Transformer):
     return [(name, p) for name, p in model.named_parameters() if isinstance(model.get_submodule(name), LoRALinear)]
+
 
 def merge_lora(model: ModelConfig):
     with torch.no_grad():

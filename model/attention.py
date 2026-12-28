@@ -56,7 +56,8 @@ class Attention(nn.Module):
 
         q = self.q_proj(x).view(B, T, cfg.n_heads, cfg.head_dim).transpose(1,2)
         k = (x @ self.k_proj.weight.T).view(B, T, cfg.n_kv_heads, -1).transpose(1,2)
-        v = (torch.matmul(x, self.v_proj.weight.T)).view(B, T, cfg.n_kv_heads, -1).transpose(1,2)
+        #v = (torch.matmul(x, self.v_proj.weight.T)).view(B, T, cfg.n_kv_heads, -1).transpose(1,2)
+        v = self.v_proj(x).view(B, T, cfg.n_kv_heads, cfg.head_dim).transpose(1,2)
 
         roped_q = apply_rope(q, cos, sin)
         roped_k = apply_rope(k, cos, sin)
