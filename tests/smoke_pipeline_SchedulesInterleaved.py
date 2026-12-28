@@ -1,4 +1,5 @@
 import torch
+import time
 from utils.runtime import set_seed, get_device, setup_distributed
 from model.transformer import Transformer
 from training.pipeline import PIPE_CFG, Stage
@@ -70,12 +71,15 @@ if __name__ == "__main__":
             logits.view(-1, PIPE_CFG.vocab_size), target.view(-1)
         )                                  # pas de /m -> déjà pris en compte 
 
-    schedule = ScheduleInterleavedZeroBubble(stages_lib, m, loss_fn=loss_fn)
+    schedule = ScheduleInterleaved1F1B(stages_lib, m, loss_fn=loss_fn)
 
     arg_mbs = [(x[i*b:(i+1)*b],) for i in range(m)]     
     target_mbs = [y[i*b:(i+1)*b] for i in range(m)]     
 
+    t0 = time.perf_counter()
     schedule.step(arg_mbs=arg_mbs, target_mbs=target_mbs)
+    t_fin = time.perf_counter()
+    print(f"[RANG {rank}] total {type(schedule).__name__} {t_fin - t0:.3f}s")
 
     # # ---- verdict : memes gradients que le solo ? ----
     pipeline_grads = {}
