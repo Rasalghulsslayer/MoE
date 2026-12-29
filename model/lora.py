@@ -49,7 +49,6 @@ def merge_lora(model: Transformer):
         modules_list = [(name, mod) for name, mod in model.named_modules() if isinstance(mod, LoRALinear)]
         for name, mod in modules_list:
             mod.base.weight += mod.scale * (mod.B.weight @ mod.A.weight)
-            mod.B.weight.zero_()
             parent_name, _, attr = name.rpartition('.')
             parent = model.get_submodule(parent_name)
             setattr(parent, attr, mod.base)

@@ -8,6 +8,8 @@ authors = [
 ]
 requires-python = ">=3.11"
 dependencies = [
+    "accelerate>=1.16.0",
+    "bitsandbytes>=0.51.0",
     "datasets>=5.1.0",
     "datetime>=6.0",
     "faiss-cpu>=1.16.0",
@@ -15,6 +17,7 @@ dependencies = [
     "seaborn>=0.13.2",
     "sentence-transformers>=6.3.0",
     "torch>=2.15.0",
+    "transformers>=5.24.0",
 ]
 
 [project.scripts]
