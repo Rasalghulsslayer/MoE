@@ -1,8 +1,6 @@
 import torch 
 import torch.nn as nn
-from model.config import ModelConfig
-from model.layers import FeedForward
-from model.transformer import Transformer, TransformerBlock
+from model.transformer import Transformer
 
 class LoRALinear(nn.Module):
     """Fine-tunning method."""
@@ -10,8 +8,8 @@ class LoRALinear(nn.Module):
     def __init__(self, layer: nn.Linear, r: int, alpha: float):
         super().__init__()
         self.base = layer
-        self.A = nn.Linear(layer.in_features, r, bias=False)
-        self.B = nn.Linear(r, layer.out_features, bias=False)
+        self.A = nn.Linear(layer.in_features, r, bias=False).to(layer.weight.device)
+        self.B = nn.Linear(r, layer.out_features, bias=False).to(layer.weight.device)
         self.r = r
         self.alpha = alpha
 
