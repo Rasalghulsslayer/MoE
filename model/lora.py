@@ -41,7 +41,7 @@ def inject_lora(model: Transformer, r: int, alpha: float, cibles: tuple):
 
 
 def lora_parameters(model: Transformer):
-    return [(name, p) for name, p in model.named_parameters() if isinstance(model.get_submodule(name), LoRALinear)]
+    return [(name, p) for name, p in model.named_parameters() if name.endswith(("A.weight", "B.weight"))]
 
 
 def merge_lora(model: ModelConfig):

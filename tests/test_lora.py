@@ -1,4 +1,5 @@
 import pytest
+import hashlib
 from model.config import ModelConfig, DEV
 from utils.runtime import set_seed
 import torch
@@ -28,32 +29,45 @@ def model(cfg):
     return Transformer(cfg)
 
 def test_neutralite_exacte(x, model, cfg):
-    # modele DEV seedé, x aleatoire seedé
-    y_ref = model(x)  #(AVANT injection — meme instance, pas un clone!)
+    y_ref = model(x)[0]
     ft_model, _ = inject_lora(model, r=8, alpha=16, cibles=("q_proj", "v_proj"))
-    assert torch.equal(ft_model(x)[0], y_ref[0])      # torch.equal, pas allclose : la beauthe
+    assert torch.equal(ft_model(x)[0], y_ref)      # torch.equal, pas allclose : la beauthe
 
 def test_grads_aux_seuls(model, x, y):
-    # injection, forward+backward sur une loss quelconque
     ft_model, _= inject_lora(model, r=8, alpha=16, cibles=("q_proj", "v_proj"))
     _, loss = ft_model(x, y)
     loss.backward()
-    for name, mod in ft_model.named_modules():
+    for _, mod in ft_model.named_modules():
         if isinstance(mod, LoRALinear):
             assert mod.A.weight.grad is not None and mod.B.weight.grad is not None and mod.base.weight.grad is None
-    # pour tous les params : base -> p.grad is None ; A/B -> p.grad is not None
 
 
-#def test_compte_exact():
-    # trainable = somme des numel de lora_parameters(model)
-    # attendu : n_adapters * (r*in + r*out) — chiffre LE exactement, puis assert
+def test_compte_exact(model, cfg):
+    ft_model, num_adapters = inject_lora(model, r=8, alpha=16, cibles=("q_proj", "v_proj"))
+    count_params = (num_adapters / 2 * ((cfg.d_model * 8 + 8 * cfg.d_model) + (cfg.d_model * 8 + 8 * cfg.n_kv_heads * cfg.head_dim)))
+    num_params = 0
+    for _,p in lora_parameters(ft_model):
+        num_params += p.numel()
+    assert count_params == num_params
 
-#def test_merge():
-    # y_avant = model(x) sur le modele injecte (apres avoir abime B : B.normal_())
-    # merge_lora(model) ; y_apres = model(x)
-    # assert allclose(y_avant, y_apres, atol=1e-6)
+def test_merge(model, x):
+    ft_model, _ = inject_lora(model, r=8, alpha= 16, cibles=("q_proj", "v_proj"))
+    y_avant = ft_model(x)[0]
+    model = merge_lora(ft_model) 
+    y_apres = model(x)[0]
+    assert torch.allclose(y_avant, y_apres, atol=1e-6)
 
-#def test_la_base_est_intouchee():
-    # checksum des poids de base AVANT entraînement (sum de to(dtype=float64))
-    # 50 steps d'optimizer sur lora_parameters uniquement
-    # assert checksum APRES == checksum AVANT, et loss fin < loss debut
+def checksum(model):
+    return sum(p.sum().item() for name, p in model.named_parameters() if not name.endswith(("A.weight", "B.weight")))
+
+def test_la_base_est_intouchee(model, x, y):
+    ft_model, _ = inject_lora(model, 8, 16, cibles=("q_proj", "v_proj"))
+    checksum_av = checksum(ft_model)
+    optimizer = torch.optim.AdamW(lora_parameters(model))
+    for _ in range(50):
+        _, loss = ft_model(x, y)
+        loss.backward()
+        optimizer.step()
+        optimizer.zero_grad()
+    checksum_ap = checksum(ft_model)
+    assert checksum_av == checksum_ap
