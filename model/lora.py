@@ -44,7 +44,7 @@ def lora_parameters(model: Transformer):
     return [(name, p) for name, p in model.named_parameters() if name.endswith(("A.weight", "B.weight"))]
 
 
-def merge_lora(model: ModelConfig):
+def merge_lora(model: Transformer):
     with torch.no_grad():
         modules_list = [(name, mod) for name, mod in model.named_modules() if isinstance(mod, LoRALinear)]
         for name, mod in modules_list:

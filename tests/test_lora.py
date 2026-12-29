@@ -28,10 +28,10 @@ def model(cfg):
     set_seed(0)
     return Transformer(cfg)
 
-def test_neutralite_exacte(x, model, cfg):
+def test_neutralite_exacte(x, model):
     y_ref = model(x)[0]
     ft_model, _ = inject_lora(model, r=8, alpha=16, cibles=("q_proj", "v_proj"))
-    assert torch.equal(ft_model(x)[0], y_ref)      # torch.equal, pas allclose : la beauthe
+    assert torch.equal(ft_model(x)[0], y_ref)      
 
 def test_grads_aux_seuls(model, x, y):
     ft_model, _= inject_lora(model, r=8, alpha=16, cibles=("q_proj", "v_proj"))
@@ -52,9 +52,13 @@ def test_compte_exact(model, cfg):
 
 def test_merge(model, x):
     ft_model, _ = inject_lora(model, r=8, alpha= 16, cibles=("q_proj", "v_proj"))
+    for _, mod in ft_model.named_modules():
+        if isinstance(mod, LoRALinear):
+            mod.B.weight.data.normal_(std=0.01)
+            break 
     y_avant = ft_model(x)[0]
-    model = merge_lora(ft_model) 
-    y_apres = model(x)[0]
+    merged = merge_lora(ft_model) 
+    y_apres = merged(x)[0]
     assert torch.allclose(y_avant, y_apres, atol=1e-6)
 
 def checksum(model):
@@ -64,10 +68,15 @@ def test_la_base_est_intouchee(model, x, y):
     ft_model, _ = inject_lora(model, 8, 16, cibles=("q_proj", "v_proj"))
     checksum_av = checksum(ft_model)
     optimizer = torch.optim.AdamW(lora_parameters(model))
-    for _ in range(50):
-        _, loss = ft_model(x, y)
-        loss.backward()
-        optimizer.step()
-        optimizer.zero_grad()
+    for i in range(50):
+                _, loss = ft_model(x, y)
+                if i == 0:
+                    loss_debut = loss
+                elif i == 49:
+                    loss_fin = loss
+                loss.backward()
+                optimizer.step()
+                optimizer.zero_grad()
     checksum_ap = checksum(ft_model)
+    assert loss_fin < loss_debut
     assert checksum_av == checksum_ap
